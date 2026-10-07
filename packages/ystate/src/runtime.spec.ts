@@ -377,6 +377,109 @@ describe('unioned deps at runtime', () => {
     });
     basketTrigger.next();
   });
+
+  it('traverses into a unioned dep of a unioned dep', (done) => {
+    const printTrigger = new Subject<void>();
+    const Receipt = define({
+      nodes: { printing: {}, printed: {} },
+      edges: { print: { from: 'printing', to: 'printed', on: 'print.next' } },
+    }).implement({
+      print: { $: () => printTrigger, next: () => ({}) },
+    });
+
+    const approveTrigger = new Subject<void>();
+    const doneTrigger = new Subject<void>();
+    const Payment = define({
+      nodes: { processing: {}, approved: {} },
+      deps: { receipt: Receipt },
+      edges: (refs) => ({
+        approve: { from: 'processing', to: 'approved', on: 'process.next' },
+        printReceipt: { from: 'approved', to: refs.receipt.nodes.printing, on: 'done.next' },
+      }),
+    }).implement({
+      process: { $: () => approveTrigger, next: () => ({}) },
+      done: { $: () => doneTrigger, next: () => ({}) },
+    });
+
+    const payTrigger = new Subject<void>();
+    const Basket = define({
+      nodes: { hasItems: {} },
+      deps: { payment: Payment },
+      edges: (refs) => ({
+        checkout: { from: 'hasItems', to: refs.payment.nodes.processing, on: 'pay.next' },
+      }),
+    }).implement({
+      pay: { $: () => payTrigger, next: () => ({}) },
+    });
+
+    const rms = Basket.close().start('hasItems');
+    const nodes: string[] = [];
+    rms.state$.subscribe({
+      next: (s) => {
+        nodes.push(s.node);
+        if (s.node === 'hasItems') payTrigger.next();
+        if (s.node === 'payment.processing') approveTrigger.next();
+        if (s.node === 'payment.approved') doneTrigger.next();
+        if (s.node === 'payment.receipt.printing') printTrigger.next();
+      },
+      complete: () => {
+        expect(nodes).toEqual([
+          'hasItems',
+          'payment.processing',
+          'payment.approved',
+          'payment.receipt.printing',
+          'payment.receipt.printed',
+        ]);
+        done();
+      },
+    });
+  });
+
+  it('resolves a root ref to its own dep when a unioned dep has a dep of the same key', (done) => {
+    const Receipt = define({
+      nodes: { printing: {}, printed: {} },
+      edges: { print: { from: 'printing', to: 'printed', on: 'print.next' } },
+    }).implement({
+      print: { $: () => new Observable(), next: () => ({}) },
+    });
+
+    const Payment = define({
+      nodes: { processing: {}, approved: {} },
+      deps: { receipt: Receipt },
+      edges: (refs) => ({
+        approve: { from: 'processing', to: 'approved', on: 'process.next' },
+        printReceipt: { from: 'approved', to: refs.receipt.nodes.printing, on: 'done.next' },
+      }),
+    }).implement({
+      process: { $: () => new Observable(), next: () => ({}) },
+      done: { $: () => new Observable(), next: () => ({}) },
+    });
+
+    const giftTrigger = new Subject<void>();
+    const Basket = define({
+      nodes: { hasItems: {} },
+      deps: { payment: Payment, receipt: Receipt },
+      edges: (refs) => ({
+        checkout: { from: 'hasItems', to: refs.payment.nodes.processing, on: 'pay.next' },
+        giftReceipt: { from: 'hasItems', to: refs.receipt.nodes.printing, on: 'gift.next' },
+      }),
+    }).implement({
+      pay: { $: () => new Observable(), next: () => ({}) },
+      gift: { $: () => giftTrigger, next: () => ({}) },
+    });
+
+    const rms = Basket.close().start('hasItems');
+    const nodes: string[] = [];
+    rms.state$.subscribe((s) => {
+      nodes.push(s.node);
+      if (s.node === 'hasItems') giftTrigger.next();
+      if (s.node === 'receipt.printing') {
+        expect(nodes).toEqual(['hasItems', 'receipt.printing']);
+        rms.stop();
+        done();
+      }
+    });
+  });
 });
 
 describe('disjoint deps at runtime', () => {

@@ -37,11 +37,13 @@ export interface NodeData { [key: string]: unknown }
  *
  * @template TNodeMap - Vₖ = { vᵢ }, the node set of dependency IncidenceGraphSet Gₖ.
  * @template TNode - A specific node v ∈ Vₖ being referenced.
+ * @template TDep - The dep key k ∈ K of Gₖ.
  */
 export interface DepNodeRef<
   TNodeMap extends Record<string, NodeData> = Record<string, NodeData>,
-  TNode extends Extract<keyof TNodeMap, string> = Extract<keyof TNodeMap, string>
-> { __brand: 'depNodeRef'; dep: string; node: TNode }
+  TNode extends Extract<keyof TNodeMap, string> = Extract<keyof TNodeMap, string>,
+  TDep extends string = string
+> { __brand: 'depNodeRef'; dep: TDep; node: TNode }
 
 /**
  * Given a set of dependency IncidenceGraphSets { k₁: G₁, k₂: G₂, ... },
@@ -52,7 +54,7 @@ export interface DepNodeRef<
  */
 export type DepProxy<T> = {
   [K in keyof T]: T[K] extends { nodes: infer N }
-    ? { nodes: { readonly [NodeName in Extract<keyof N, string>]: DepNodeRef<N extends Record<string, NodeData> ? N : never, NodeName> } }
+    ? { nodes: { readonly [NodeName in Extract<keyof N, string>]: DepNodeRef<N extends Record<string, NodeData> ? N : never, NodeName, Extract<K, string>> } }
     : never
 }
 

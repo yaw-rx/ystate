@@ -3,7 +3,8 @@
   "private": true,
   "workspaces": [
     "packages/ystate",
-    "packages/studio"
+    "packages/studio",
+    "packages/visualizer"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",

@@ -1,6 +1,6 @@
 {
   "name": "@yaw-rx/ystate",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "homepage": "https://ystate.github.io/",
   "publishConfig": {
     "access": "public",

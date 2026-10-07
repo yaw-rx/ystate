@@ -1,6 +1,7 @@
 {
   "name": "@yaw-rx/ystate-studio",
   "version": "0.1.0",
+  "private": true,
   "description": "A studio for finite state machines",
   "keywords": [
     "FSM",

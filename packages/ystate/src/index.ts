@@ -7,7 +7,7 @@ export * from './runtime.js';
 
 import type { NodeData, EdgeDef, IncidenceGraphSet, FibredGraph, DepProxy } from './graph.js';
 import { defineDeps } from './graph.js';
-import type { IncidenceMachine, MachineSet, MachineSetValidationIssue, RunningMachine } from './machine.js';
+import type { IncidenceMachine, AnyIncidenceMachine, MachineSet, MachineSetValidationIssue, RunningMachine } from './machine.js';
 import type { TransitionNames, TransitionInput } from './transitions.js';
 import type { TransitionDef } from './graph.js';
 import type { Widen } from './graph.js';
@@ -36,15 +36,17 @@ import { startMachineSet } from './runtime.js';
  * @template TNodes - The node set [V = { vᵢ }].
  * @template TEdges - The incidence relation [E = { eᵢ }].
  * @template TDeps - The K-indexed family of dependency IncidenceGraphSets [{ Gₖ }ₖ∈K].
+ * @template TMachineDeps - The same family as dep IncidenceMachines [{ IMₖ }ₖ∈K].
  */
 export interface IncidenceGraphSetMixin<
   TNodes extends Record<string, NodeData>,
   TEdges extends Record<string, EdgeDef<TNodes>>,
-  TDeps extends Record<string, IncidenceGraphSet<Record<string, NodeData>, Record<string, EdgeDef>>> = Record<string, IncidenceGraphSet<Record<string, NodeData>, Record<string, EdgeDef>>>
+  TDeps extends Record<string, IncidenceGraphSet<Record<string, NodeData>, Record<string, EdgeDef>>> = Record<string, IncidenceGraphSet<Record<string, NodeData>, Record<string, EdgeDef>>>,
+  TMachineDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
 > extends IncidenceGraphSet<TNodes, TEdges> {
   implement<TResultMap extends Record<TransitionNames<TEdges>, unknown>>(
     transitions: TransitionInput<TNodes, TDeps, TEdges, TResultMap>
-  ): IncidenceMachineMixin<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>>
+  ): IncidenceMachineMixin<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TMachineDeps>
   close(): FibredGraph<TNodes, TEdges>
 }
 
@@ -57,13 +59,15 @@ export interface IncidenceGraphSetMixin<
  * @template TNodes - The node set [V = { vᵢ }].
  * @template TEdges - The incidence relation [E = { eᵢ }].
  * @template TTransitions - The transition implementations [δ = { δⱼ }].
+ * @template TDeps - The K-indexed family of dep IncidenceMachines [{ IMₖ }ₖ∈K].
  */
 export interface IncidenceMachineMixin<
   TNodes extends Record<string, NodeData>,
   TEdges extends Record<string, EdgeDef<TNodes>>,
-  TTransitions extends Record<string, TransitionDef>
-> extends IncidenceMachine<TNodes, TEdges, TTransitions> {
-  close(): MachineSetMixin<TNodes, TEdges, TTransitions>
+  TTransitions extends Record<string, TransitionDef>,
+  TDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
+> extends IncidenceMachine<TNodes, TEdges, TTransitions, TDeps> {
+  close(): MachineSetMixin<TNodes, TEdges, TTransitions, TDeps>
 }
 
 /**
@@ -88,18 +92,20 @@ export interface IncidenceMachineMixin<
  * @template TNodes - The node set [V = { vᵢ }] of the root IncidenceMachine.
  * @template TEdges - The incidence relation [E = { eᵢ }].
  * @template TTransitions - The transition implementations [δ = { δⱼ }].
+ * @template TDeps - The K-indexed family of dep IncidenceMachines [{ IMₖ }ₖ∈K].
  */
 export interface MachineSetMixin<
   TNodes extends Record<string, NodeData> = Record<string, NodeData>,
   TEdges extends Record<string, EdgeDef<TNodes>> = Record<string, EdgeDef<TNodes>>,
-  TTransitions extends Record<string, TransitionDef> = Record<string, TransitionDef>
-> extends MachineSet<TNodes, TEdges, TTransitions> {
+  TTransitions extends Record<string, TransitionDef> = Record<string, TransitionDef>,
+  TDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
+> extends MachineSet<TNodes, TEdges, TTransitions, TDeps> {
   validate(): MachineSetValidationIssue[]
   start(
     entry: Extract<keyof TNodes, string>,
     runningMachines?: Record<string, RunningMachine>,
     initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> }
-  ): RunningMachineSet<TNodes, TEdges, TTransitions>
+  ): RunningMachineSet<TNodes, TEdges, TTransitions, TDeps>
 }
 
 // --- Factory (two-step) ---
@@ -183,7 +189,7 @@ export function define<
      */
     implement<TResultMap extends Record<TransitionNames<TEdges>, unknown>>(
       transitions: TransitionInput<TNodes, TDeps, TEdges, TResultMap>
-    ): IncidenceMachine<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>> & {
+    ): IncidenceMachine<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TDeps> & {
       /**
        * Closes the incidence machine by validating all constituent graphs.
        * Delegates to `closeMachineSet`. See its docstring for the full
@@ -192,7 +198,7 @@ export function define<
        *
        * @returns A `MachineSet` with `.validate()` and `.start()` methods.
        */
-      close(): MachineSet<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>> & {
+      close(): MachineSet<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TDeps> & {
         /**
          * Checks handler coverage and transition usage across all
          * namespaces. Delegates to `validateMachineSet`. Returns
@@ -226,10 +232,10 @@ export function define<
           entry: Extract<keyof TNodes, string>,
           runningMachines?: Record<string, RunningMachine>,
           initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> }
-        ): RunningMachineSet<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>>
+        ): RunningMachineSet<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TDeps>
       }
     } {
-      const im: IncidenceMachine<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>> = { nodes: incidenceGraphSet.nodes, edges: incidenceGraphSet.edges, transitions, deps: def.deps ?? {}, source: incidenceGraphSet }
+      const im: IncidenceMachine<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TDeps> = { nodes: incidenceGraphSet.nodes, edges: incidenceGraphSet.edges, transitions, deps: def.deps ?? ({} as TDeps), source: incidenceGraphSet }
       return {
         ...im,
         close() {
@@ -242,9 +248,9 @@ export function define<
             start(entry: Extract<keyof TNodes, string>, runningMachines?: Record<string, RunningMachine>, initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> }) {
               return startMachineSet(ms, entry, runningMachines, initialNodeData)
             }
-          } satisfies MachineSetMixin<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>>
+          } satisfies MachineSetMixin<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TDeps>
         }
-      } satisfies IncidenceMachineMixin<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>>
+      } satisfies IncidenceMachineMixin<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TDeps>
     }
-  } satisfies IncidenceGraphSetMixin<TNodes, TEdges, TDeps>
+  } satisfies IncidenceGraphSetMixin<TNodes, TEdges, TDeps, TDeps>
 }

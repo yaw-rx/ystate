@@ -1,7 +1,7 @@
 import { BehaviorSubject, Observable, ReplaySubject, Subject, filter, type Subscription } from 'rxjs';
 import type { NodeData, EdgeDef, TransitionDef, HandlerDirection, NamespaceKind, Widen } from './graph.js';
 import { ROOT } from './graph.js';
-import type { MachineStatus, MachineSet, RunningMachine } from './machine.js';
+import type { MachineStatus, MachineSet, RunningMachine, AnyIncidenceMachine, SupergraphStateUnion, NamespaceStateUnion, DepStateUnion, UnionedDepKeys } from './machine.js';
 
 // --- Runtime errors ---
 
@@ -43,6 +43,43 @@ export class MachineCompletionError extends Error {
 }
 
 /**
+ * One namespace of a `RunningMachineSet`: its streams, with `state$`
+ * emitting `TState`, and whether it is unioned or disjoint.
+ *
+ * @template TState - The states the namespace emits.
+ * @template TKind - `'unioned'` or `'disjoint'`.
+ */
+export interface RunningNamespace<TState, TKind extends NamespaceKind = NamespaceKind> {
+  status$: Observable<MachineStatus>
+  state$: Observable<TState>
+  event$: Observable<{ edge: string; from: string; to: string }>
+  kind: TKind
+}
+
+/**
+ * The namespaces of a `RunningMachineSet`:
+ *
+ * - `ROOT`: every state of V' [`SupergraphStateUnion`].
+ * - a unioned dep k: the states under `k.` [`NamespaceStateUnion`].
+ * - a disjoint dep k: the states of its own running instance [`DepStateUnion`].
+ *
+ * @template TNodes - V, the root node set.
+ * @template TEdges - E, the root incidence relation.
+ * @template TDeps - The root's deps [{ IMₖ }ₖ∈K].
+ */
+export type RunningNamespaces<
+  TNodes extends Record<string, NodeData>,
+  TEdges,
+  TDeps
+> = { [ROOT]: RunningNamespace<SupergraphStateUnion<TNodes, TEdges, TDeps>, 'unioned'> } & (string extends keyof TDeps
+  ? {}
+  : {
+      [K in Extract<keyof TDeps, string>]: K extends UnionedDepKeys<TEdges>
+        ? RunningNamespace<NamespaceStateUnion<K, TDeps[K]>, 'unioned'>
+        : RunningNamespace<DepStateUnion<TDeps[K]>, 'disjoint'>
+    })
+
+/**
  * A running collection of machines. Provides uniform `RunningMachine`
  * access for every namespace in the `MachineSet`:
  *
@@ -53,17 +90,23 @@ export class MachineCompletionError extends Error {
  * - Disjoint namespaces: independent running instances passed in
  *   [Vₖ ∩ V' = ∅], kind `'disjoint'`.
  *
+ * `state$` emits the states of the root supergraph V'
+ * [`SupergraphStateUnion`].
+ *
  * @template TNodes - V = { vᵢ }, the node set of the root IncidenceMachine.
  * @template TEdges - The incidence relation [E = { eᵢ }].
  * @template TTransitions - The transition implementations [δ = { δⱼ }].
+ * @template TDeps - The K-indexed family of dep IncidenceMachines [{ IMₖ }ₖ∈K].
  */
 export interface RunningMachineSet<
   TNodes extends Record<string, NodeData> = Record<string, NodeData>,
   TEdges extends Record<string, EdgeDef<TNodes>> = Record<string, EdgeDef<TNodes>>,
-  TTransitions extends Record<string, TransitionDef> = Record<string, TransitionDef>
-> extends RunningMachine {
-  runningMachines: Record<string, RunningMachine & { kind: NamespaceKind }>
-  source: MachineSet<TNodes, TEdges, TTransitions>
+  TTransitions extends Record<string, TransitionDef> = Record<string, TransitionDef>,
+  TDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
+> extends Omit<RunningMachine, 'state$'> {
+  state$: Observable<SupergraphStateUnion<TNodes, TEdges, TDeps>>
+  runningMachines: RunningNamespaces<TNodes, TEdges, TDeps>
+  source: MachineSet<TNodes, TEdges, TTransitions, TDeps>
   /**
    * Ends the machine set from outside the graph: tears down every
    * active transition subscription [the `$` observables of Out(q(n))],
@@ -106,13 +149,14 @@ export interface RunningMachineSet<
 export function startMachineSet<
   TNodes extends Record<string, NodeData>,
   TEdges extends Record<string, EdgeDef<TNodes>>,
-  TTransitions extends Record<string, TransitionDef>
+  TTransitions extends Record<string, TransitionDef>,
+  TDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
 >(
-machineSet: MachineSet<TNodes, TEdges, TTransitions>,
+machineSet: MachineSet<TNodes, TEdges, TTransitions, TDeps>,
   entry: Extract<keyof TNodes, string>,
   runningMachines?: Record<string, RunningMachine>,
   initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> },
-): RunningMachineSet<TNodes, TEdges, TTransitions> {
+): RunningMachineSet<TNodes, TEdges, TTransitions, TDeps> {
   const rootGraph = machineSet.graphs[ROOT].graph
   const { correspondence } = machineSet
   const edgeSubject = new Subject<{ edge: string; from: string; to: string }>()
@@ -315,5 +359,9 @@ machineSet: MachineSet<TNodes, TEdges, TTransitions>,
     }
   }
 
-  return withStatus$({ state$: rootState$, event$: rootEvent$, runningMachines: result, source: machineSet, stop })
+  // `rootState$` emits only nodes of the closed root supergraph G' with
+  // their data [V' = V ∪ ⋃ fₖ(Vₖ), the `SupergraphStateUnion`]; each
+  // unioned view emits the `k.` slice of it, and each disjoint entry is
+  // the running instance of that dep passed in.
+  return withStatus$({ state$: rootState$, event$: rootEvent$, runningMachines: result, source: machineSet, stop }) as unknown as RunningMachineSet<TNodes, TEdges, TTransitions, TDeps>
 }

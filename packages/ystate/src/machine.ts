@@ -1,5 +1,5 @@
 import { Observable } from 'rxjs';
-import type { NodeData, EdgeDef, IncidenceGraph, IncidenceGraphSet, FibredGraph, Correspondence, IncidenceGraphSetCorrespondence, NamespaceKind, TransitionDef } from './graph.js';
+import type { NodeData, EdgeDef, IncidenceGraph, IncidenceGraphSet, FibredGraph, Correspondence, IncidenceGraphSetCorrespondence, NamespaceKind, TransitionDef, DepNodeRef, Widen } from './graph.js';
 import { HANDLER_DIRECTIONS, ROOT } from './graph.js';
 import { classifyDeps } from './graph.js';
 import type { StateUnion } from './transitions.js';
@@ -29,16 +29,21 @@ export type MachineStatus = 'running' | 'complete' | 'error' | 'stopped'
  * @template TNodes - The node set [V = { vᵢ }].
  * @template TEdges - The incidence relation [E = { eᵢ }].
  * @template TTransitions - The transition implementations [δ = { δⱼ }].
+ * @template TDeps - The K-indexed family of dep IncidenceMachines [{ IMₖ }ₖ∈K].
  */
 export interface IncidenceMachine<
   TNodes extends Record<string, NodeData>,
   TEdges extends Record<string, EdgeDef<TNodes>>,
-  TTransitions extends Record<string, TransitionDef>
+  TTransitions extends Record<string, TransitionDef>,
+  TDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
 > extends IncidenceGraphSet<TNodes, TEdges> {
   transitions: TTransitions
-  deps: Record<string, IncidenceMachine<Record<string, NodeData>, Record<string, EdgeDef>, Record<string, TransitionDef>>>
+  deps: TDeps
   source: IncidenceGraphSet<TNodes, TEdges>
 }
+
+/** An IncidenceMachine over any nodes, edges, transitions and deps. */
+export type AnyIncidenceMachine = IncidenceMachine<Record<string, NodeData>, Record<string, EdgeDef>, Record<string, TransitionDef>, Record<string, any>>
 
 /**
  * Correspondence extended with the transition lookup. Produced by
@@ -250,16 +255,18 @@ export interface Machine extends FibredGraph<Record<string, NodeData>, Record<st
  * @template TNodes - V = { vᵢ }, the node set of the root IncidenceMachine.
  * @template TEdges - The incidence relation [E = { eᵢ }].
  * @template TTransitions - The transition implementations [δ = { δⱼ }].
+ * @template TDeps - The K-indexed family of dep IncidenceMachines [{ IMₖ }ₖ∈K].
  */
 export interface MachineSet<
   TNodes extends Record<string, NodeData> = Record<string, NodeData>,
   TEdges extends Record<string, EdgeDef<TNodes>> = Record<string, EdgeDef<TNodes>>,
-  TTransitions extends Record<string, TransitionDef> = Record<string, TransitionDef>
+  TTransitions extends Record<string, TransitionDef> = Record<string, TransitionDef>,
+  TDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
 > {
   graphs: Record<string, { graph: IncidenceGraph<Record<string, NodeData>, Record<string, EdgeDef>>; kind: NamespaceKind }>
   machines: Record<string, Machine>
   correspondence: MachineCorrespondence
-  source: IncidenceMachine<TNodes, TEdges, TTransitions>
+  source: IncidenceMachine<TNodes, TEdges, TTransitions, TDeps>
 }
 
 /**
@@ -291,6 +298,90 @@ export type RunningMachinesOf<T> = {
     ? { state$: Observable<StateUnion<TNodes>>; event$: Observable<{ edge: string; from: string; to: string }> }
     : never
 }
+
+/**
+ * The unioned dep keys R ⊆ K of an incidence relation: the keys of the
+ * deps whose nodes some edge targets via `DepNodeRef` (as `classifyDeps`).
+ *
+ * @template TEdges - The incidence relation [E = { eᵢ }].
+ */
+export type UnionedDepKeys<TEdges> = {
+  [E in keyof TEdges]: TEdges[E] extends { to: DepNodeRef<any, any, infer TDep extends string> } ? TDep : never
+}[keyof TEdges]
+
+/**
+ * A namespace path: `k` at the root, `ns.k` below namespace `ns`
+ * (as `flattenIncidenceMachines`).
+ *
+ * @template TParent - The parent namespace, `''` at the root.
+ * @template TKey - The dep key k.
+ */
+export type NamespacePath<TParent extends string, TKey extends string> =
+  TParent extends '' ? TKey : `${TParent}.${TKey}`
+
+/**
+ * The states of a node set under namespace `ns`: one per node v ∈ Vₖ,
+ * as `{ node: ns.v, data: dᵥ }` [fₖ(Vₖ)].
+ *
+ * @template TNamespace - The namespace ns.
+ * @template TNodes - Vₖ, the dep's node set.
+ */
+export type NamespacedStateUnion<TNamespace extends string, TNodes extends Record<string, NodeData>> = {
+  [V in Extract<keyof TNodes, string>]: { node: `${TNamespace}.${V}`; data: Widen<TNodes[V]> }
+}[Extract<keyof TNodes, string>]
+
+/**
+ * The states contributed to V' by the unioned deps R ⊆ K of a machine
+ * at namespace `TParent`, and transitively by theirs.
+ *
+ * @template TParent - The machine's namespace, `''` at the root.
+ * @template TEdges - The machine's incidence relation [E].
+ * @template TDeps - The machine's deps [{ IMₖ }ₖ∈K].
+ */
+export type UnionedDepStateUnion<TParent extends string, TEdges, TDeps> = {
+  [K in UnionedDepKeys<TEdges> & Extract<keyof TDeps, string>]: string extends K
+    ? { node: `${string}.${string}`; data: NodeData }
+    : TDeps[K] extends IncidenceMachine<infer TDepNodes, infer TDepEdges, any, infer TDepDeps>
+      ? | NamespacedStateUnion<NamespacePath<TParent, K>, TDepNodes>
+        | UnionedDepStateUnion<NamespacePath<TParent, K>, TDepEdges, TDepDeps>
+      : never
+}[UnionedDepKeys<TEdges> & Extract<keyof TDeps, string>]
+
+/**
+ * The states of the root supergraph G' = (V', E'): one per node of the
+ * root's V and of each unioned dep's namespaced Vₖ [V' = V ∪ ⋃ fₖ(Vₖ)].
+ *
+ * @template TNodes - V, the root node set.
+ * @template TEdges - E, the root incidence relation.
+ * @template TDeps - The root's deps [{ IMₖ }ₖ∈K].
+ */
+export type SupergraphStateUnion<
+  TNodes extends Record<string, NodeData>,
+  TEdges,
+  TDeps
+> = StateUnion<TNodes> | UnionedDepStateUnion<'', TEdges, TDeps>
+
+/**
+ * The states of namespace `TKey` alone: its namespaced nodes and those of
+ * its own unioned deps, as the `runningMachines[k]` view filters them.
+ *
+ * @template TKey - The unioned dep key k.
+ * @template TDep - IMₖ.
+ */
+export type NamespaceStateUnion<TKey extends string, TDep> =
+  TDep extends IncidenceMachine<infer TDepNodes, infer TDepEdges, any, infer TDepDeps>
+    ? NamespacedStateUnion<TKey, TDepNodes> | UnionedDepStateUnion<TKey, TDepEdges, TDepDeps>
+    : never
+
+/**
+ * The states of a disjoint dep's own running instance.
+ *
+ * @template TDep - IMₖ.
+ */
+export type DepStateUnion<TDep> =
+  TDep extends IncidenceMachine<infer TDepNodes, infer TDepEdges, any, infer TDepDeps>
+    ? SupergraphStateUnion<TDepNodes, TDepEdges, TDepDeps>
+    : never
 
 /**
  * A pair (ns, IMₖ) from the preorder traversal of the IncidenceMachine

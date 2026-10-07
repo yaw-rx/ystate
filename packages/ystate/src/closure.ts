@@ -1,6 +1,6 @@
 import type { NodeData, EdgeDef, IncidenceGraph, FibredGraph, IncidenceGraphSetCorrespondence, IncidenceGraphSetClosureIssue, NamespaceKind, TransitionDef } from './graph.js';
 import { resolveRefs, unionGraphs, validateClosure, classifyDeps, namespaceFunctor, ROOT, HANDLER_DIRECTIONS, IncidenceGraphSetClosureError } from './graph.js';
-import type { IncidenceMachine, Machine, MachineSet, MachineCorrespondence, FlattenedIncidenceMachine, IncidenceMachineClosureIssue } from './machine.js';
+import type { IncidenceMachine, AnyIncidenceMachine, Machine, MachineSet, MachineCorrespondence, FlattenedIncidenceMachine, IncidenceMachineClosureIssue } from './machine.js';
 import { flattenIncidenceMachines, buildMachineCorrespondence, IncidenceMachineClosureError } from './machine.js';
 
 /**
@@ -66,6 +66,23 @@ export interface GraphSetClosureResult<
 }
 
 /**
+ * M: K → NS for one machine of the composition tree at namespace `ns`:
+ * each of its unioned dep keys k [R ⊆ K] maps to `ns.k`, or to `k` at
+ * the root.
+ *
+ * @param graphSet - The machine's edges and deps.
+ * @param ns - The machine's namespace, `ROOT` for the root.
+ * @returns M: R → NS.
+ */
+function unionedNamespaceMap<TNodes extends Record<string, NodeData>>(
+  graphSet: { edges: Record<string, EdgeDef<TNodes>>; deps: Record<string, any> },
+  ns: string
+): Record<string, string> {
+  const { unioned } = classifyDeps(graphSet.edges, graphSet.deps)
+  return Object.fromEntries(unioned.map(k => [k, ns === ROOT ? k : `${ns}.${k}`]))
+}
+
+/**
  * Closes an IncidenceGraphSet G = (V, E, { Gₖ }ₖ∈K), producing a
  * `FibredGraph` with proven closure [E ⊆ V x V] and the fibre
  * decomposition over the namespaceFunctors [{ fₖ, fₖ⁻¹ }].
@@ -96,18 +113,22 @@ export function closeGraphSet<
   const deps = graphSet.deps as Record<string, IncidenceMachine<Record<string, NodeData>, Record<string, EdgeDef>, Record<string, TransitionDef>>>
   const { unioned, disjoint } = classifyDeps(graphSet.edges, deps)
 
-  const { flattened, namespaceMap } = unioned.length > 0
+  const { flattened } = unioned.length > 0
     ? flattenIncidenceMachines(deps, unioned)
-    : { flattened: [] as FlattenedIncidenceMachine[], namespaceMap: {} as Record<string, string> }
+    : { flattened: [] as FlattenedIncidenceMachine[] }
 
-  const namespacedEntries = flattened.map(({ namespace: ns, incidenceMachine: im }) => ({
-    namespace: ns,
-    namespacedGraph: namespaceFunctor(im, ns),
-    incidenceMachine: im,
-  }))
+  const refIssues: IncidenceGraphSetClosureIssue[] = []
+  const namespacedEntries = flattened.map(({ namespace: ns, incidenceMachine: im }) => {
+    const { graph, issues } = resolveRefs(namespaceFunctor(im, ns), unionedNamespaceMap(im, ns))
+    refIssues.push(...issues)
+    return { namespace: ns, namespacedGraph: graph, incidenceMachine: im }
+  })
+  if (refIssues.length > 0) {
+    throw new IncidenceGraphSetClosureError(refIssues)
+  }
 
   const subgraphs = namespacedEntries.map(e => e.namespacedGraph)
-  const closedGraph = closeGraph(graphSet, namespaceMap, subgraphs)
+  const closedGraph = closeGraph(graphSet, unionedNamespaceMap(graphSet, ROOT), subgraphs)
 
   const preimage: IncidenceGraphSetCorrespondence['preimage'] = {}
   const image: IncidenceGraphSetCorrespondence['image'] = {}
@@ -194,10 +215,11 @@ export function closeGraphSet<
 export function closeMachineSet<
   TNodes extends Record<string, NodeData>,
   TEdges extends Record<string, EdgeDef<TNodes>>,
-  TTransitions extends Record<string, TransitionDef>
+  TTransitions extends Record<string, TransitionDef>,
+  TDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
 >(
-  incidenceMachine: IncidenceMachine<TNodes, TEdges, TTransitions>
-): MachineSet<TNodes, TEdges, TTransitions> {
+  incidenceMachine: IncidenceMachine<TNodes, TEdges, TTransitions, TDeps>
+): MachineSet<TNodes, TEdges, TTransitions, TDeps> {
   const { closedGraph: rootGraph, namespacedEntries, unioned, disjoint } = closeGraphSet(incidenceMachine)
 
   const correspondence = buildMachineCorrespondence(

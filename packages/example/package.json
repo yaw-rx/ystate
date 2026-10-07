@@ -1,6 +1,7 @@
 {
   "name": "@yaw-rx/ystate-example",
   "version": "0.0.1",
+  "private": true,
   "type": "module",
   "main": "./dist/index.js",
   "exports": {
