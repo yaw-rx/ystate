@@ -1,43 +1,43 @@
 {
-  "name": "@yaw-rx/ystate",
-  "version": "0.1.0",
-  "homepage": "https://ystate.github.io/",
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/yaw-rx/ystate.git",
-    "directory": "packages/ystate"
-  },
-  "bugs": {
-    "url": "https://github.com/yaw-rx/ystate/issues"
-  },
-  "type": "module",
-  "main": "./dist/index.js",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+    "name": "@yaw-rx/ystate",
+    "version": "0.1.0",
+    "homepage": "https://ystate.github.io/",
+    "publishConfig": {
+        "access": "public",
+        "registry": "https://registry.npmjs.org/"
     },
-    "./*": "./dist/*"
-  },
-  "files": [
-    "dist"
-  ],
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "dev": "tsc --watch -p tsconfig.build.json",
-    "test": "jest"
-  },
-  "peerDependencies": {
-    "rxjs": "^7.8.1"
-  },
-  "devDependencies": {
-    "@types/jest": "^30.0.0",
-    "jest": "^30.4.2",
-    "ts-jest": "^29.4.11",
-    "typescript": "^5.8.3"
-  }
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/yaw-rx/ystate.git",
+        "directory": "packages/ystate"
+    },
+    "bugs": {
+        "url": "https://github.com/yaw-rx/ystate/issues"
+    },
+    "type": "module",
+    "main": "./dist/index.js",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./*": "./dist/*"
+    },
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "build": "tsc -p tsconfig.build.json",
+        "dev": "tsc --watch -p tsconfig.build.json",
+        "test": "jest"
+    },
+    "peerDependencies": {
+        "rxjs": "^7.8.1"
+    },
+    "devDependencies": {
+        "@types/jest": "^30.0.0",
+        "jest": "^30.4.2",
+        "ts-jest": "^29.4.11",
+        "typescript": "^5.8.3"
+    }
 }
