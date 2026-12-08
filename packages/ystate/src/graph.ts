@@ -85,7 +85,8 @@ export type Widen<T> =
   T extends string ? string :
   T extends number ? number :
   T extends boolean ? boolean :
-  T extends readonly (infer U)[] ? Widen<U>[] :
+  T extends unknown[] ? Widen<T[number]>[] :
+  T extends readonly (infer U)[] ? readonly Widen<U>[] :
   T extends Record<string, infer V> ? { [K in keyof T]: Widen<T[K]> } :
   T
 
@@ -100,6 +101,17 @@ export type Widen<T> =
 export type ResolveNodeData<TNodeMap extends Record<string, NodeData>, TTo> =
   TTo extends keyof TNodeMap ? Widen<TNodeMap[TTo]> :
   TTo extends DepNodeRef<infer ForeignMap, infer ForeignNode> ? Widen<ForeignMap[ForeignNode]> :
+  never
+
+/**
+ * The data a handler may return for a target node v: its widened data, or
+ * its data as written, which always fits the widened form. The same type
+ * as `ResolveNodeData` for a concrete graph; for one whose data is generic
+ * it accepts the data as written, which `Widen` cannot be evaluated against.
+ */
+export type ReturnedNodeData<TNodeMap extends Record<string, NodeData>, TTo> =
+  TTo extends keyof TNodeMap ? Widen<TNodeMap[TTo]> | NoInfer<TNodeMap[TTo]> :
+  TTo extends DepNodeRef<infer ForeignMap, infer ForeignNode> ? Widen<ForeignMap[ForeignNode]> | NoInfer<ForeignMap[ForeignNode]> :
   never
 
 /**

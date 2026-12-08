@@ -1,7 +1,7 @@
 import { BehaviorSubject, Observable, ReplaySubject, Subject, filter, type Subscription } from 'rxjs';
 import type { NodeData, EdgeDef, TransitionDef, HandlerDirection, NamespaceKind, Widen } from './graph.js';
 import { ROOT } from './graph.js';
-import type { MachineStatus, MachineSet, RunningMachine, AnyIncidenceMachine, SupergraphStateUnion, NamespaceStateUnion, DepStateUnion, UnionedDepKeys } from './machine.js';
+import type { MachineStatus, MachineSet, RunningMachine, AnyIncidenceMachine, SupergraphStateUnion, NamespaceStateUnion, DepStateUnion, UnionedDepKeys, SupergraphEventUnion, NamespaceEventUnion, DepEventUnion } from './machine.js';
 
 // --- Runtime errors ---
 
@@ -44,15 +44,21 @@ export class MachineCompletionError extends Error {
 
 /**
  * One namespace of a `RunningMachineSet`: its streams, with `state$`
- * emitting `TState`, and whether it is unioned or disjoint.
+ * emitting `TState` and `event$` emitting `TEvent`, and whether it is
+ * unioned or disjoint.
  *
  * @template TState - The states the namespace emits.
  * @template TKind - `'unioned'` or `'disjoint'`.
+ * @template TEvent - The edge firings the namespace emits.
  */
-export interface RunningNamespace<TState, TKind extends NamespaceKind = NamespaceKind> {
+export interface RunningNamespace<
+  TState,
+  TKind extends NamespaceKind = NamespaceKind,
+  TEvent = { edge: string; from: string; to: string }
+> {
   status$: Observable<MachineStatus>
   state$: Observable<TState>
-  event$: Observable<{ edge: string; from: string; to: string }>
+  event$: Observable<TEvent>
   kind: TKind
 }
 
@@ -71,12 +77,12 @@ export type RunningNamespaces<
   TNodes extends Record<string, NodeData>,
   TEdges,
   TDeps
-> = { [ROOT]: RunningNamespace<SupergraphStateUnion<TNodes, TEdges, TDeps>, 'unioned'> } & (string extends keyof TDeps
+> = { [ROOT]: RunningNamespace<SupergraphStateUnion<TNodes, TEdges, TDeps>, 'unioned', SupergraphEventUnion<TEdges, TDeps>> } & (string extends keyof TDeps
   ? {}
   : {
       [K in Extract<keyof TDeps, string>]: K extends UnionedDepKeys<TEdges>
-        ? RunningNamespace<NamespaceStateUnion<K, TDeps[K]>, 'unioned'>
-        : RunningNamespace<DepStateUnion<TDeps[K]>, 'disjoint'>
+        ? RunningNamespace<NamespaceStateUnion<K, TDeps[K]>, 'unioned', NamespaceEventUnion<K, TDeps[K]>>
+        : RunningNamespace<DepStateUnion<TDeps[K]>, 'disjoint', DepEventUnion<TDeps[K]>>
     })
 
 /**
@@ -103,8 +109,9 @@ export interface RunningMachineSet<
   TEdges extends Record<string, EdgeDef<TNodes>> = Record<string, EdgeDef<TNodes>>,
   TTransitions extends Record<string, TransitionDef> = Record<string, TransitionDef>,
   TDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
-> extends Omit<RunningMachine, 'state$'> {
+> extends Omit<RunningMachine, 'state$' | 'event$'> {
   state$: Observable<SupergraphStateUnion<TNodes, TEdges, TDeps>>
+  event$: Observable<SupergraphEventUnion<TEdges, TDeps>>
   runningMachines: RunningNamespaces<TNodes, TEdges, TDeps>
   source: MachineSet<TNodes, TEdges, TTransitions, TDeps>
   /**
@@ -155,7 +162,7 @@ export function startMachineSet<
 machineSet: MachineSet<TNodes, TEdges, TTransitions, TDeps>,
   entry: Extract<keyof TNodes, string>,
   runningMachines?: Record<string, RunningMachine>,
-  initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> },
+  initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> | Partial<NoInfer<TNodes[K]>> },
 ): RunningMachineSet<TNodes, TEdges, TTransitions, TDeps> {
   const rootGraph = machineSet.graphs[ROOT].graph
   const { correspondence } = machineSet

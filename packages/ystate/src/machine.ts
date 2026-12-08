@@ -294,8 +294,8 @@ export interface RunningMachine {
  * @template T - A K-indexed family of IncidenceMachines { IMₖ }ₖ∈K.
  */
 export type RunningMachinesOf<T> = {
-  [K in keyof T]: T[K] extends IncidenceMachine<infer TNodes, any, any>
-    ? { state$: Observable<StateUnion<TNodes>>; event$: Observable<{ edge: string; from: string; to: string }> }
+  [K in keyof T]: T[K] extends IncidenceMachine<infer TNodes, infer TEdges, any, infer TDeps>
+    ? { state$: Observable<StateUnion<TNodes>>; event$: Observable<SupergraphEventUnion<TEdges, TDeps>> }
     : never
 }
 
@@ -381,6 +381,81 @@ export type NamespaceStateUnion<TKey extends string, TDep> =
 export type DepStateUnion<TDep> =
   TDep extends IncidenceMachine<infer TDepNodes, infer TDepEdges, any, infer TDepDeps>
     ? SupergraphStateUnion<TDepNodes, TDepEdges, TDepDeps>
+    : never
+
+/**
+ * The name an edge's target has in an event: a local node v as `ns.v`
+ * (`namespaceFunctor`), and a dep's node vₖ, referenced by `DepNodeRef`,
+ * as `ns.k.vₖ` (`resolveRefs`); at the root, `v` and `k.vₖ`.
+ *
+ * @template TNamespace - The machine's namespace, `''` at the root.
+ * @template TTo - The edge's target: a node name or a `DepNodeRef`.
+ */
+export type EventTarget<TNamespace extends string, TTo> =
+  TTo extends string ? NamespacePath<TNamespace, TTo> :
+  TTo extends DepNodeRef<any, infer TNode extends string, infer TDep extends string> ? `${NamespacePath<TNamespace, TDep>}.${TNode}` :
+  string
+
+/**
+ * The events of an incidence relation's edges under namespace `ns`: one per
+ * edge e = (v₁, v₂), as `{ edge: ns.e, from: ns.v₁, to }`, the names the
+ * runtime emits on `event$`; at the root, unprefixed.
+ *
+ * @template TNamespace - The machine's namespace, `''` at the root.
+ * @template TEdges - The incidence relation [E].
+ */
+export type EdgeEventUnion<TNamespace extends string, TEdges> = {
+  [E in Extract<keyof TEdges, string>]: TEdges[E] extends { from: infer TFrom extends string; to: infer TTo }
+    ? { edge: NamespacePath<TNamespace, E>; from: NamespacePath<TNamespace, TFrom>; to: EventTarget<TNamespace, TTo> }
+    : never
+}[Extract<keyof TEdges, string>]
+
+/**
+ * The events contributed to E' by the unioned deps R ⊆ K of a machine at
+ * namespace `TParent`, and transitively by theirs.
+ *
+ * @template TParent - The machine's namespace, `''` at the root.
+ * @template TEdges - The machine's incidence relation [E].
+ * @template TDeps - The machine's deps [{ IMₖ }ₖ∈K].
+ */
+export type UnionedDepEventUnion<TParent extends string, TEdges, TDeps> = {
+  [K in UnionedDepKeys<TEdges> & Extract<keyof TDeps, string>]: string extends K
+    ? { edge: string; from: string; to: string }
+    : TDeps[K] extends IncidenceMachine<any, infer TDepEdges, any, infer TDepDeps>
+      ? | EdgeEventUnion<NamespacePath<TParent, K>, TDepEdges>
+        | UnionedDepEventUnion<NamespacePath<TParent, K>, TDepEdges, TDepDeps>
+      : never
+}[UnionedDepKeys<TEdges> & Extract<keyof TDeps, string>]
+
+/**
+ * The events of the root supergraph G' = (V', E'): one per edge of the
+ * root's E and of each unioned dep's namespaced Eₖ.
+ *
+ * @template TEdges - E, the root incidence relation.
+ * @template TDeps - The root's deps [{ IMₖ }ₖ∈K].
+ */
+export type SupergraphEventUnion<TEdges, TDeps> = EdgeEventUnion<'', TEdges> | UnionedDepEventUnion<'', TEdges, TDeps>
+
+/**
+ * The events of namespace `TKey` alone: its namespaced edges and those of
+ * its own unioned deps, as the `runningMachines[k]` view filters them.
+ *
+ * @template TKey - The unioned dep key k.
+ * @template TDep - IMₖ.
+ */
+export type NamespaceEventUnion<TKey extends string, TDep> =
+  TDep extends IncidenceMachine<any, infer TDepEdges, any, infer TDepDeps>
+    ? EdgeEventUnion<TKey, TDepEdges> | UnionedDepEventUnion<TKey, TDepEdges, TDepDeps>
+    : never
+
+/**
+ * The events of a disjoint dep's own running instance.
+ *
+ * @template TDep - IMₖ.
+ */
+export type DepEventUnion<TDep> =
+  TDep extends IncidenceMachine<any, infer TDepEdges, any, infer TDepDeps>
+    ? SupergraphEventUnion<TDepEdges, TDepDeps>
     : never
 
 /**

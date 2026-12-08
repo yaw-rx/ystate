@@ -1,6 +1,6 @@
 {
     "name": "@yaw-rx/ystate-visualizer",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "publishConfig": {
         "access": "public",
         "registry": "https://registry.npmjs.org/"
@@ -42,7 +42,7 @@
         "typescript": "^5.8.3"
     },
     "peerDependencies": {
-        "@yaw-rx/ystate": "^0.1.0"
+        "@yaw-rx/ystate": "^0.1.0 || ^0.2.0"
     },
     "devDependencies": {
         "@types/node": "^24.0.0",

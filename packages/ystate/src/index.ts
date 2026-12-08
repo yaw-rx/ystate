@@ -104,7 +104,7 @@ export interface MachineSetMixin<
   start(
     entry: Extract<keyof TNodes, string>,
     runningMachines?: Record<string, RunningMachine>,
-    initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> }
+    initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> | Partial<NoInfer<TNodes[K]>> }
   ): RunningMachineSet<TNodes, TEdges, TTransitions, TDeps>
 }
 
@@ -231,7 +231,7 @@ export function define<
         start(
           entry: Extract<keyof TNodes, string>,
           runningMachines?: Record<string, RunningMachine>,
-          initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> }
+          initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> | Partial<NoInfer<TNodes[K]>> }
         ): RunningMachineSet<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TDeps>
       }
     } {
@@ -245,7 +245,7 @@ export function define<
             validate() {
               return validateMachineSet(ms)
             },
-            start(entry: Extract<keyof TNodes, string>, runningMachines?: Record<string, RunningMachine>, initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> }) {
+            start(entry: Extract<keyof TNodes, string>, runningMachines?: Record<string, RunningMachine>, initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> | Partial<NoInfer<TNodes[K]>> }) {
               return startMachineSet(ms, entry, runningMachines, initialNodeData)
             }
           } satisfies MachineSetMixin<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TDeps>

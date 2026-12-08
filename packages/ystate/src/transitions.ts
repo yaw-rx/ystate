@@ -1,5 +1,5 @@
 import { Observable } from 'rxjs';
-import type { NodeData, EdgeDef, ResolveNodeData, SourceNodeData, Widen, HandlerDirection, DepNodeRef, TransitionDef } from './graph.js';
+import type { NodeData, EdgeDef, ResolveNodeData, ReturnedNodeData, SourceNodeData, Widen, HandlerDirection, DepNodeRef, TransitionDef } from './graph.js';
 import type { RunningMachinesOf } from './machine.js';
 
 // --- Edge + transition inference ---
@@ -66,7 +66,7 @@ export type ExpectedHandler<
       dest: ResolveNodeData<TNodes, CollectTargets<TEdges, TOn, THandler>>,
       source: SourceNodeData<TNodes, CollectSources<TEdges, TOn, THandler>>,
       edge: string
-    ) => ResolveNodeData<TNodes, CollectTargets<TEdges, TOn, THandler>>
+    ) => ReturnedNodeData<TNodes, CollectTargets<TEdges, TOn, THandler>>
 
 /**
  * The shape of a transition within the `implement()` callback.
