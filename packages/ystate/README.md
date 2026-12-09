@@ -252,6 +252,8 @@ The compiler checks that `processing` really exists in `Payment`, and that the h
 npm install @yaw-rx/ystate rxjs
 ```
 
+The types need TypeScript 5.4 or later.
+
 1. Define your **nodes**, each with a typed data shape.
 2. Optionally declare other incidence machines as dependencies via **`deps`**.
 3. Define your **edges** with `from`, `to`, and `on`. A plain record for closed graphs, or a function `(refs) => ({...})` when edges target nodes in dependency incidence machines. This is the graph topology.
@@ -543,6 +545,37 @@ basket.runningMachines['payment'].state$.subscribe(state =>
 On entry to a node, the runtime subscribes to the `$` observables of all outgoing transitions, passing the running machines. When an observable emits, it runs the pure handler, transitions to the target node, and unsubscribes from the old transitions.
 
 No interpreter, no event matching, no message bus, just observable subscriptions and pure function calls.
+
+## Selectors and operators
+
+`@yaw-rx/ystate/selectors` reads a running machine's `state$` and `event$`, typed by its graph. Each takes the stream and, where it names a node, the node's name.
+
+- `isNode(name)` keeps, in a `filter`, the nodes with that name and types their data as that node's. `nodeHas(key, value)` keeps the nodes whose data has `value` in its field `key`. `isEdge(name)` keeps, on `event$`, that edge's firings.
+- `nodeData$(state$, name)` gives the node's data every time the machine is at it, a self-loop's included. `nodeDataOnEntry$` gives it once, on the next entry, and `nodeDataOnExit$` each time the machine leaves the node.
+- `nodeOnEntry$(state$)` gives the node the machine enters next, once, so a transition's `$` reads the node it was subscribed for. `nodeOnExit$(state$)` gives each node the machine leaves.
+- `runOnceOnEntry$(state$, name, run)` runs `run` once per entry into the node, with its data, and shares the result among the node's outgoing transitions.
+- `whileAtNode$(state$, name, source$)` runs `source$` only while the machine is at the node. `timeAtNode$(state$, everyMs)` gives how long it has been at its node. `nodeName$(state$)` gives the node's name each time it changes.
+
+`@yaw-rx/ystate/operators` holds the pipeable forms:
+
+- `heldAcrossTransitions({ replayLatest })` shares a stream among a machine's `$` and keeps it subscribed while the machine moves from node to node. With `replayLatest`, a new subscriber gets the latest value (default: off).
+- `untilStopped(machine)` completes a stream when the machine stops running. `untilNodeLeft(state$, name)` completes it when the machine leaves the node.
+- `whileAtNode(state$, name)` is `whileAtNode$` as an operator.
+
+```typescript
+import { filter } from 'rxjs'
+import { isNode, nodeName$, timeAtNode$ } from '@yaw-rx/ystate/selectors'
+import { untilStopped } from '@yaw-rx/ystate/operators'
+
+// The heater's power node, typed as that node.
+heater.state$.pipe(filter(isNode('power'))).subscribe((node) => console.log(node.data))
+
+// The node's name each time it changes, ending with the machine.
+nodeName$(heater.state$).pipe(untilStopped(heater)).subscribe(console.log)
+
+// How long the heater has been at its node, every second.
+timeAtNode$(heater.state$).subscribe((ms) => console.log(`${ms}ms`))
+```
 
 ## Coupled systems
 

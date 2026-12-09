@@ -5,12 +5,11 @@ export * from './closure.js';
 export * from './validation.js';
 export * from './runtime.js';
 
-import type { NodeData, EdgeDef, IncidenceGraphSet, FibredGraph, DepProxy } from './graph.js';
+import type { NodeData, EdgeDef, IncidenceGraphSet, FibredGraph, DepProxy, NodeName } from './graph.js';
 import { defineDeps } from './graph.js';
-import type { IncidenceMachine, AnyIncidenceMachine, MachineSet, MachineSetValidationIssue, RunningMachine } from './machine.js';
+import type { IncidenceMachine, AnyIncidenceMachine, MachineSet, MachineSetValidationIssue, RunningMachine, InitialNodeData } from './machine.js';
 import type { TransitionNames, TransitionInput } from './transitions.js';
 import type { TransitionDef } from './graph.js';
-import type { Widen } from './graph.js';
 import type { RunningMachineSet } from './runtime.js';
 import { closeMachineSet, closeGraphSet } from './closure.js';
 import { validateMachineSet } from './validation.js';
@@ -102,9 +101,9 @@ export interface MachineSetMixin<
 > extends MachineSet<TNodes, TEdges, TTransitions, TDeps> {
   validate(): MachineSetValidationIssue[]
   start(
-    entry: Extract<keyof TNodes, string>,
+    entry: NodeName<TNodes>,
     runningMachines?: Record<string, RunningMachine>,
-    initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> | Partial<NoInfer<TNodes[K]>> }
+    initialNodeData?: InitialNodeData<TNodes, TEdges, TDeps>
   ): RunningMachineSet<TNodes, TEdges, TTransitions, TDeps>
 }
 
@@ -229,9 +228,9 @@ export function define<
          * @returns A `RunningMachineSet`.
          */
         start(
-          entry: Extract<keyof TNodes, string>,
+          entry: NodeName<TNodes>,
           runningMachines?: Record<string, RunningMachine>,
-          initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> | Partial<NoInfer<TNodes[K]>> }
+          initialNodeData?: InitialNodeData<TNodes, TEdges, TDeps>
         ): RunningMachineSet<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TDeps>
       }
     } {
@@ -245,7 +244,7 @@ export function define<
             validate() {
               return validateMachineSet(ms)
             },
-            start(entry: Extract<keyof TNodes, string>, runningMachines?: Record<string, RunningMachine>, initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> | Partial<NoInfer<TNodes[K]>> }) {
+            start(entry: NodeName<TNodes>, runningMachines?: Record<string, RunningMachine>, initialNodeData?: InitialNodeData<TNodes, TEdges, TDeps>) {
               return startMachineSet(ms, entry, runningMachines, initialNodeData)
             }
           } satisfies MachineSetMixin<TNodes, TEdges, TransitionInput<TNodes, TDeps, TEdges, TResultMap>, TDeps>

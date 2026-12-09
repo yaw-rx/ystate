@@ -1,5 +1,5 @@
 import { Observable } from 'rxjs';
-import type { NodeData, EdgeDef, IncidenceGraph, IncidenceGraphSet, FibredGraph, Correspondence, IncidenceGraphSetCorrespondence, NamespaceKind, TransitionDef, DepNodeRef, Widen } from './graph.js';
+import type { NodeData, EdgeDef, IncidenceGraph, IncidenceGraphSet, FibredGraph, Correspondence, IncidenceGraphSetCorrespondence, NamespaceKind, TransitionDef, DepNodeRef, Widen, NodeName, EdgeName, DepKey } from './graph.js';
 import { HANDLER_DIRECTIONS, ROOT } from './graph.js';
 import { classifyDeps } from './graph.js';
 import type { StateUnion } from './transitions.js';
@@ -295,7 +295,7 @@ export interface RunningMachine {
  */
 export type RunningMachinesOf<T> = {
   [K in keyof T]: T[K] extends IncidenceMachine<infer TNodes, infer TEdges, any, infer TDeps>
-    ? { state$: Observable<StateUnion<TNodes>>; event$: Observable<SupergraphEventUnion<TEdges, TDeps>> }
+    ? { state$: Observable<StateUnion<TNodes>>; event$: Observable<SupergraphEventUnion<TNodes, TEdges, TDeps>> }
     : never
 }
 
@@ -327,8 +327,8 @@ export type NamespacePath<TParent extends string, TKey extends string> =
  * @template TNodes - Vₖ, the dep's node set.
  */
 export type NamespacedStateUnion<TNamespace extends string, TNodes extends Record<string, NodeData>> = {
-  [V in Extract<keyof TNodes, string>]: { node: `${TNamespace}.${V}`; data: Widen<TNodes[V]> }
-}[Extract<keyof TNodes, string>]
+  [V in NodeName<TNodes>]: { node: `${TNamespace}.${V}`; data: Widen<TNodes[V]> }
+}[NodeName<TNodes>]
 
 /**
  * The states contributed to V' by the unioned deps R ⊆ K of a machine
@@ -339,13 +339,13 @@ export type NamespacedStateUnion<TNamespace extends string, TNodes extends Recor
  * @template TDeps - The machine's deps [{ IMₖ }ₖ∈K].
  */
 export type UnionedDepStateUnion<TParent extends string, TEdges, TDeps> = {
-  [K in UnionedDepKeys<TEdges> & Extract<keyof TDeps, string>]: string extends K
+  [K in UnionedDepKeys<TEdges> & DepKey<TDeps>]: string extends K
     ? { node: `${string}.${string}`; data: NodeData }
     : TDeps[K] extends IncidenceMachine<infer TDepNodes, infer TDepEdges, any, infer TDepDeps>
       ? | NamespacedStateUnion<NamespacePath<TParent, K>, TDepNodes>
         | UnionedDepStateUnion<NamespacePath<TParent, K>, TDepEdges, TDepDeps>
       : never
-}[UnionedDepKeys<TEdges> & Extract<keyof TDeps, string>]
+}[UnionedDepKeys<TEdges> & DepKey<TDeps>]
 
 /**
  * The states of the root supergraph G' = (V', E'): one per node of the
@@ -360,6 +360,25 @@ export type SupergraphStateUnion<
   TEdges,
   TDeps
 > = StateUnion<TNodes> | UnionedDepStateUnion<'', TEdges, TDeps>
+
+/**
+ * The data `start` amends the nodes of the root supergraph G' = (V', E')
+ * with: part of the data of any node of the root's V, and of any namespaced
+ * node of a unioned dep [V' = V ∪ ⋃ fₖ(Vₖ)].
+ *
+ * @template TNodes - V, the root node set.
+ * @template TEdges - E, the root incidence relation.
+ * @template TDeps - The root's deps [{ IMₖ }ₖ∈K].
+ */
+export type InitialNodeData<
+  TNodes extends Record<string, NodeData>,
+  TEdges,
+  TDeps
+> = {
+  [K in NodeName<TNodes> | UnionedDepStateUnion<'', TEdges, TDeps>['node']]?: K extends NodeName<TNodes>
+    ? Partial<Widen<TNodes[K]>> | Partial<NoInfer<TNodes[K]>>
+    : Partial<Extract<UnionedDepStateUnion<'', TEdges, TDeps>, { node: K }>['data']>
+}
 
 /**
  * The states of namespace `TKey` alone: its namespaced nodes and those of
@@ -397,18 +416,42 @@ export type EventTarget<TNamespace extends string, TTo> =
   string
 
 /**
+ * The firing of one edge e = (v₁, v₂) under namespace `ns`, as
+ * `{ edge: ns.e, from: ns.v₁, to }`, the names the runtime emits on
+ * `event$`; at the root, unprefixed.
+ *
+ * @template TNamespace - The machine's namespace, `''` at the root.
+ * @template TNodes - The node set [V].
+ * @template TEdges - The incidence relation [E].
+ * @template E - The edge e.
+ */
+export type EdgeEvent<
+  TNamespace extends string,
+  TNodes extends Record<string, NodeData>,
+  TEdges extends Record<string, EdgeDef<TNodes>>,
+  E extends EdgeName<TEdges>
+> = {
+  edge: NamespacePath<TNamespace, E>
+  from: NamespacePath<TNamespace, TEdges[E]['from']>
+  to: EventTarget<TNamespace, TEdges[E]['to']>
+}
+
+/**
  * The events of an incidence relation's edges under namespace `ns`: one per
  * edge e = (v₁, v₂), as `{ edge: ns.e, from: ns.v₁, to }`, the names the
  * runtime emits on `event$`; at the root, unprefixed.
  *
  * @template TNamespace - The machine's namespace, `''` at the root.
+ * @template TNodes - The node set [V].
  * @template TEdges - The incidence relation [E].
  */
-export type EdgeEventUnion<TNamespace extends string, TEdges> = {
-  [E in Extract<keyof TEdges, string>]: TEdges[E] extends { from: infer TFrom extends string; to: infer TTo }
-    ? { edge: NamespacePath<TNamespace, E>; from: NamespacePath<TNamespace, TFrom>; to: EventTarget<TNamespace, TTo> }
-    : never
-}[Extract<keyof TEdges, string>]
+export type EdgeEventUnion<
+  TNamespace extends string,
+  TNodes extends Record<string, NodeData>,
+  TEdges extends Record<string, EdgeDef<TNodes>>
+> = {
+  [E in EdgeName<TEdges>]: EdgeEvent<TNamespace, TNodes, TEdges, E>
+}[EdgeName<TEdges>]
 
 /**
  * The events contributed to E' by the unioned deps R ⊆ K of a machine at
@@ -419,22 +462,27 @@ export type EdgeEventUnion<TNamespace extends string, TEdges> = {
  * @template TDeps - The machine's deps [{ IMₖ }ₖ∈K].
  */
 export type UnionedDepEventUnion<TParent extends string, TEdges, TDeps> = {
-  [K in UnionedDepKeys<TEdges> & Extract<keyof TDeps, string>]: string extends K
+  [K in UnionedDepKeys<TEdges> & DepKey<TDeps>]: string extends K
     ? { edge: string; from: string; to: string }
-    : TDeps[K] extends IncidenceMachine<any, infer TDepEdges, any, infer TDepDeps>
-      ? | EdgeEventUnion<NamespacePath<TParent, K>, TDepEdges>
+    : TDeps[K] extends IncidenceMachine<infer TDepNodes, infer TDepEdges, any, infer TDepDeps>
+      ? | EdgeEventUnion<NamespacePath<TParent, K>, TDepNodes, TDepEdges>
         | UnionedDepEventUnion<NamespacePath<TParent, K>, TDepEdges, TDepDeps>
       : never
-}[UnionedDepKeys<TEdges> & Extract<keyof TDeps, string>]
+}[UnionedDepKeys<TEdges> & DepKey<TDeps>]
 
 /**
  * The events of the root supergraph G' = (V', E'): one per edge of the
  * root's E and of each unioned dep's namespaced Eₖ.
  *
+ * @template TNodes - V, the root node set.
  * @template TEdges - E, the root incidence relation.
  * @template TDeps - The root's deps [{ IMₖ }ₖ∈K].
  */
-export type SupergraphEventUnion<TEdges, TDeps> = EdgeEventUnion<'', TEdges> | UnionedDepEventUnion<'', TEdges, TDeps>
+export type SupergraphEventUnion<
+  TNodes extends Record<string, NodeData>,
+  TEdges extends Record<string, EdgeDef<TNodes>>,
+  TDeps
+> = EdgeEventUnion<'', TNodes, TEdges> | UnionedDepEventUnion<'', TEdges, TDeps>
 
 /**
  * The events of namespace `TKey` alone: its namespaced edges and those of
@@ -444,8 +492,8 @@ export type SupergraphEventUnion<TEdges, TDeps> = EdgeEventUnion<'', TEdges> | U
  * @template TDep - IMₖ.
  */
 export type NamespaceEventUnion<TKey extends string, TDep> =
-  TDep extends IncidenceMachine<any, infer TDepEdges, any, infer TDepDeps>
-    ? EdgeEventUnion<TKey, TDepEdges> | UnionedDepEventUnion<TKey, TDepEdges, TDepDeps>
+  TDep extends IncidenceMachine<infer TDepNodes, infer TDepEdges, any, infer TDepDeps>
+    ? EdgeEventUnion<TKey, TDepNodes, TDepEdges> | UnionedDepEventUnion<TKey, TDepEdges, TDepDeps>
     : never
 
 /**
@@ -454,8 +502,8 @@ export type NamespaceEventUnion<TKey extends string, TDep> =
  * @template TDep - IMₖ.
  */
 export type DepEventUnion<TDep> =
-  TDep extends IncidenceMachine<any, infer TDepEdges, any, infer TDepDeps>
-    ? SupergraphEventUnion<TDepEdges, TDepDeps>
+  TDep extends IncidenceMachine<infer TDepNodes, infer TDepEdges, any, infer TDepDeps>
+    ? SupergraphEventUnion<TDepNodes, TDepEdges, TDepDeps>
     : never
 
 /**

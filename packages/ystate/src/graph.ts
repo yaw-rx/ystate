@@ -30,6 +30,32 @@ export type HandlerDirection = typeof HANDLER_DIRECTIONS[number]
 export interface NodeData { [key: string]: unknown }
 
 /**
+ * The name of a node in a graph whose node set is `TNodes`: one of its
+ * keys, always a string, including while `TNodes` is still a type parameter.
+ *
+ * @template TNodes - The node set [V = { vᵢ }].
+ */
+export type NodeName<TNodes> = keyof TNodes & string
+
+/**
+ * The name of an edge in a graph whose incidence relation is `TEdges`: one
+ * of its keys, always a string, including while `TEdges` is still a type
+ * parameter.
+ *
+ * @template TEdges - The incidence relation [E = { eᵢ }].
+ */
+export type EdgeName<TEdges> = keyof TEdges & string
+
+/**
+ * The key of a dep in a K-indexed family of dependencies `TDeps`
+ * [k ∈ K]: one of its keys, always a string, including while `TDeps` is
+ * still a type parameter. A unioned dep's key is its namespace.
+ *
+ * @template TDeps - The K-indexed family of dependencies [{ Gₖ }ₖ∈K].
+ */
+export type DepKey<TDeps> = keyof TDeps & string
+
+/**
  * A branded reference to a node in a dependency IncidenceGraphSet.
  * Points to a specific node v ∈ Vₖ in one of the dependency graphs
  * from a K-indexed family { Gₖ }ₖ∈K, creating an open edge whose
@@ -41,7 +67,7 @@ export interface NodeData { [key: string]: unknown }
  */
 export interface DepNodeRef<
   TNodeMap extends Record<string, NodeData> = Record<string, NodeData>,
-  TNode extends Extract<keyof TNodeMap, string> = Extract<keyof TNodeMap, string>,
+  TNode extends NodeName<TNodeMap> = NodeName<TNodeMap>,
   TDep extends string = string
 > { __brand: 'depNodeRef'; dep: TDep; node: TNode }
 
@@ -53,8 +79,8 @@ export interface DepNodeRef<
  * @template T - A K-indexed family of IncidenceGraphSets { Gₖ }ₖ∈K.
  */
 export type DepProxy<T> = {
-  [K in keyof T]: T[K] extends { nodes: infer N }
-    ? { nodes: { readonly [NodeName in Extract<keyof N, string>]: DepNodeRef<N extends Record<string, NodeData> ? N : never, NodeName, Extract<K, string>> } }
+  [K in DepKey<T>]: T[K] extends { nodes: infer N }
+    ? { nodes: { readonly [TNode in NodeName<N>]: DepNodeRef<N extends Record<string, NodeData> ? N : never, TNode, K> } }
     : never
 }
 
@@ -133,8 +159,8 @@ export type SourceNodeData<TNodeMap extends Record<string, NodeData>, TFrom> =
  * @template TNodes - V = { vᵢ }, the node set of graph G = (V, E).
  */
 export interface EdgeDef<TNodes extends Record<string, NodeData> = Record<string, NodeData>> {
-  readonly from: Extract<keyof TNodes, string>
-  readonly to: Extract<keyof TNodes, string> | DepNodeRef
+  readonly from: NodeName<TNodes>
+  readonly to: NodeName<TNodes> | DepNodeRef
   readonly on: `${string}.${HandlerDirection}`
 }
 

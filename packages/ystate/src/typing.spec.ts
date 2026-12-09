@@ -1,5 +1,5 @@
 import { Observable, type ObservedValueOf, Subject } from 'rxjs';
-import { define, type IncidenceGraphSetMixin, type NodeData, type Widen } from './index.js';
+import { define, type EdgeDef, type EdgeEventUnion, type IncidenceGraphSetMixin, type NodeData, type NodeName, type Widen } from './index.js';
 
 /** `true` when A and B are the same type. */
 type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -43,6 +43,27 @@ describe('event$ is typed by the graph', () => {
     machine.event$.subscribe((event) => events.push(event));
     switchOn$.next();
     expect(events).toEqual([{ edge: 'switchedOn', from: 'off', to: 'on' }]);
+  });
+
+  it('types an edge firing through the incidence relation while the graph is a type parameter', () => {
+    function firings<TNodes extends Record<string, NodeData>, TEdges extends Record<string, EdgeDef<TNodes>>>(
+      event: EdgeEventUnion<'', TNodes, TEdges>,
+    ) {
+      const from: NodeName<TNodes> = event.from;
+      return from;
+    }
+    const retryDue$ = new Subject<void>();
+    const machine = define({
+      nodes: { waitingToRetry: {}, ready: {} },
+      edges: { retryStarted: { from: 'waitingToRetry', to: 'ready', on: 'retryDue.next' } },
+    })
+      .implement({ retryDue: { $: () => retryDue$, next: () => ({}) } })
+      .close()
+      .start('waitingToRetry');
+    const seen: string[] = [];
+    machine.event$.subscribe((event) => seen.push(firings(event)));
+    retryDue$.next();
+    expect(seen).toEqual(['waitingToRetry']);
   });
 
   it("names a unioned dep's events by its namespace, as the runtime does", () => {
@@ -108,5 +129,40 @@ describe('a graph whose data is generic', () => {
       { node: 'loading', data: { count: 1 } },
       { node: 'ready', data: { count: 2 } },
     ]);
+  });
+});
+
+describe('initial node data', () => {
+  const Payment = define({
+    nodes: { processing: {}, approved: { txId: '' } },
+    edges: { approve: { from: 'processing', to: 'approved', on: 'process.next' } },
+  }).implement({ process: { $: never$, next: () => ({ txId: 'tx' }) } });
+  const pay$ = new Subject<void>();
+  const Basket = define({
+    nodes: { hasItems: { items: [] as string[] } },
+    deps: { payment: Payment },
+    edges: (refs) => ({ checkout: { from: 'hasItems', to: refs.payment.nodes.processing, on: 'pay.next' } }),
+  }).implement({ pay: { $: () => pay$, next: () => ({}) } });
+
+  it("amends any node of the supergraph, a unioned dep's included, typed as that node's data", () => {
+    const basket = Basket.close().start('hasItems', undefined, {
+      hasItems: { items: ['apple'] },
+      'payment.processing': {},
+      'payment.approved': { txId: 'given' },
+    });
+    // @ts-expect-error a dep node's data of the wrong type
+    Basket.close().start('hasItems', undefined, { 'payment.approved': { txId: 1 } }).stop();
+    // @ts-expect-error a node the supergraph does not have
+    Basket.close().start('hasItems', undefined, { 'payment.nope': {} }).stop();
+    // @ts-expect-error a root node's data of the wrong type
+    Basket.close().start('hasItems', undefined, { hasItems: { items: 1 } }).stop();
+    const nodes: { node: string; data: NodeData }[] = [];
+    basket.state$.subscribe((node) => nodes.push(node));
+    pay$.next();
+    expect(nodes).toEqual([
+      { node: 'hasItems', data: { items: ['apple'] } },
+      { node: 'payment.processing', data: {} },
+    ]);
+    basket.stop();
   });
 });

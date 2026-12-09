@@ -1,7 +1,7 @@
 import { BehaviorSubject, Observable, ReplaySubject, Subject, filter, type Subscription } from 'rxjs';
-import type { NodeData, EdgeDef, TransitionDef, HandlerDirection, NamespaceKind, Widen } from './graph.js';
+import type { NodeData, EdgeDef, TransitionDef, HandlerDirection, NamespaceKind, NodeName, DepKey } from './graph.js';
 import { ROOT } from './graph.js';
-import type { MachineStatus, MachineSet, RunningMachine, AnyIncidenceMachine, SupergraphStateUnion, NamespaceStateUnion, DepStateUnion, UnionedDepKeys, SupergraphEventUnion, NamespaceEventUnion, DepEventUnion } from './machine.js';
+import type { MachineStatus, MachineSet, RunningMachine, AnyIncidenceMachine, InitialNodeData, SupergraphStateUnion, NamespaceStateUnion, DepStateUnion, UnionedDepKeys, SupergraphEventUnion, NamespaceEventUnion, DepEventUnion } from './machine.js';
 
 // --- Runtime errors ---
 
@@ -75,12 +75,12 @@ export interface RunningNamespace<
  */
 export type RunningNamespaces<
   TNodes extends Record<string, NodeData>,
-  TEdges,
+  TEdges extends Record<string, EdgeDef<TNodes>>,
   TDeps
-> = { [ROOT]: RunningNamespace<SupergraphStateUnion<TNodes, TEdges, TDeps>, 'unioned', SupergraphEventUnion<TEdges, TDeps>> } & (string extends keyof TDeps
+> = { [ROOT]: RunningNamespace<SupergraphStateUnion<TNodes, TEdges, TDeps>, 'unioned', SupergraphEventUnion<TNodes, TEdges, TDeps>> } & (string extends keyof TDeps
   ? {}
   : {
-      [K in Extract<keyof TDeps, string>]: K extends UnionedDepKeys<TEdges>
+      [K in DepKey<TDeps>]: K extends UnionedDepKeys<TEdges>
         ? RunningNamespace<NamespaceStateUnion<K, TDeps[K]>, 'unioned', NamespaceEventUnion<K, TDeps[K]>>
         : RunningNamespace<DepStateUnion<TDeps[K]>, 'disjoint', DepEventUnion<TDeps[K]>>
     })
@@ -111,7 +111,7 @@ export interface RunningMachineSet<
   TDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
 > extends Omit<RunningMachine, 'state$' | 'event$'> {
   state$: Observable<SupergraphStateUnion<TNodes, TEdges, TDeps>>
-  event$: Observable<SupergraphEventUnion<TEdges, TDeps>>
+  event$: Observable<SupergraphEventUnion<TNodes, TEdges, TDeps>>
   runningMachines: RunningNamespaces<TNodes, TEdges, TDeps>
   source: MachineSet<TNodes, TEdges, TTransitions, TDeps>
   /**
@@ -160,9 +160,9 @@ export function startMachineSet<
   TDeps extends Record<string, AnyIncidenceMachine> = Record<string, AnyIncidenceMachine>
 >(
 machineSet: MachineSet<TNodes, TEdges, TTransitions, TDeps>,
-  entry: Extract<keyof TNodes, string>,
+  entry: NodeName<TNodes>,
   runningMachines?: Record<string, RunningMachine>,
-  initialNodeData?: { [K in Extract<keyof TNodes, string>]?: Partial<Widen<TNodes[K]>> | Partial<NoInfer<TNodes[K]>> },
+  initialNodeData?: InitialNodeData<TNodes, TEdges, TDeps>,
 ): RunningMachineSet<TNodes, TEdges, TTransitions, TDeps> {
   const rootGraph = machineSet.graphs[ROOT].graph
   const { correspondence } = machineSet
@@ -181,9 +181,10 @@ machineSet: MachineSet<TNodes, TEdges, TTransitions, TDeps>,
     }
   }
 
+  const initialDataByName: Record<string, Partial<NodeData> | undefined> = initialNodeData ?? {}
   const nodes: Record<string, NodeData> = {}
   for (const [name, data] of Object.entries(rootGraph.nodes)) {
-    nodes[name] = { ...data, ...initialNodeData?.[name as Extract<keyof TNodes, string>] }
+    nodes[name] = { ...data, ...initialDataByName[name] }
   }
 
   const status$ = new BehaviorSubject<MachineStatus>('running')

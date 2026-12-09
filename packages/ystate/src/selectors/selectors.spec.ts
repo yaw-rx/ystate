@@ -1,5 +1,5 @@
-import { defer, filter, map, NEVER, Observable, ReplaySubject, Subject, switchMap, take } from 'rxjs';
-import { define, type StateUnion } from '../index.js';
+import { defer, filter, map, NEVER, Observable, type ObservedValueOf, ReplaySubject, Subject, switchMap, take } from 'rxjs';
+import { define, type EdgeEventUnion, type StateUnion } from '../index.js';
 import {
   isEdge,
   isNode,
@@ -293,5 +293,100 @@ describe('nodeName$', () => {
     door.shut$.next();
     expect(names).toEqual(['closed', 'opening', 'open', 'closed']);
     door.machine.stop();
+  });
+});
+
+describe('the graph forms, for a graph whose node map is a type parameter', () => {
+  /** The nodes a shared shape spreads into every graph built on it. */
+  type ShapeNodes = {
+    waitingToRetry: { url: string; failedChecks: number; answer: string };
+    ready: { url: string; answer: string };
+  };
+  /** The edges the shape spreads. */
+  type ShapeEdges = { retryStarted: { from: 'waitingToRetry'; to: 'ready'; on: 'retryDue.next' } };
+
+  /**
+   * A spread generic over its host graph, every node of which carries an
+   * `answer`, reading the host through the graph forms.
+   */
+  function spread<TNodes extends ShapeNodes & { [N in keyof TNodes]: { answer: string } }, TEdges extends ShapeEdges>(
+    state$: Observable<StateUnion<TNodes>>,
+    event$: Observable<EdgeEventUnion<'', TNodes, TEdges>>,
+  ) {
+    const retrying$ = state$.pipe(
+      filter(isNode<TNodes, 'waitingToRetry'>('waitingToRetry')),
+      map((node) => node.data.failedChecks),
+    );
+    const answered$ = state$.pipe(
+      filter(nodeHas<TNodes, 'answer', 'yes'>('answer', 'yes')),
+      map((node) => node.data.answer),
+    );
+    const retried$ = event$.pipe(filter(isEdge<TNodes, TEdges, 'retryStarted'>('retryStarted')));
+    const waiting$ = nodeDataOnEntry$(state$, 'waitingToRetry');
+    assertType<Equals<ObservedValueOf<typeof retrying$>, number>>();
+    assertType<Equals<ObservedValueOf<typeof answered$>, 'yes'>>();
+    retried$.subscribe((event) => {
+      const from: 'waitingToRetry' = event.from;
+      const to: 'ready' = event.to;
+      return [from, to];
+    }).unsubscribe();
+    waiting$.subscribe((data) => {
+      const failedChecks: number = data.failedChecks;
+      return failedChecks;
+    }).unsubscribe();
+    // @ts-expect-error a node the graph does not have
+    isNode<TNodes, 'notANode'>('notANode');
+    // @ts-expect-error a field the node does not have
+    state$.pipe(filter(isNode<TNodes, 'ready'>('ready')), map((node) => node.data.failedChecks));
+    // @ts-expect-error an edge the graph does not have
+    isEdge<TNodes, TEdges, 'notAnEdge'>('notAnEdge');
+    // @ts-expect-error a field not every node has
+    nodeHas<TNodes, 'failedChecks', 1>('failedChecks', 1);
+    return { retrying$, answered$, retried$, waiting$ };
+  }
+
+  it('types and filters a host graph through the spread', () => {
+    const fail$ = new Subject<number>();
+    const retry$ = new Subject<void>();
+    const machine = define({
+      nodes: {
+        waitingToRetry: { url: '', failedChecks: 0, answer: '' },
+        ready: { url: '', answer: '' },
+      },
+      edges: {
+        retryStarted: { from: 'waitingToRetry', to: 'ready', on: 'retryDue.next' },
+        failed: { from: 'ready', to: 'waitingToRetry', on: 'fail.next' },
+      },
+    })
+      .implement({
+        retryDue: { $: () => retry$, next: (_retry, _dest, source) => ({ url: source.url, answer: 'yes' }) },
+        fail: { $: () => fail$, next: (failedChecks, _dest, source) => ({ url: source.url, failedChecks, answer: 'no' }) },
+      })
+      .close()
+      .start('ready', undefined, { ready: { url: 'u', answer: 'no' } });
+    const { retrying$, answered$, retried$, waiting$ } = spread(machine.state$, machine.event$);
+    const seen: unknown[] = [];
+    retrying$.subscribe((failedChecks) => seen.push(failedChecks));
+    answered$.subscribe((answer) => seen.push(answer));
+    retried$.subscribe((event) => seen.push(event));
+    waiting$.subscribe((data) => seen.push(data));
+    fail$.next(3);
+    retry$.next();
+    expect(seen).toEqual([
+      3,
+      { url: 'u', failedChecks: 3, answer: 'no' },
+      { edge: 'retryStarted', from: 'waitingToRetry', to: 'ready' },
+      'yes',
+    ]);
+    machine.stop();
+  });
+
+  it('leaves a concrete graph on the first signature', () => {
+    // @ts-expect-error no graph form without its type arguments
+    isNode<'ready'>();
+    const nodes: StateUnion<ShapeNodes>[] = [{ node: 'ready', data: { url: 'u', answer: 'yes' } }];
+    const ready = nodes.filter(isNode('ready'));
+    assertType<Equals<(typeof ready)[number], { node: 'ready'; data: { url: string; answer: string } }>>();
+    expect(ready).toEqual(nodes);
   });
 });

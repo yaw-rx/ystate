@@ -1,5 +1,5 @@
 import { Observable } from 'rxjs';
-import type { NodeData, EdgeDef, ResolveNodeData, ReturnedNodeData, SourceNodeData, Widen, HandlerDirection, DepNodeRef, TransitionDef } from './graph.js';
+import type { NodeData, EdgeDef, ResolveNodeData, ReturnedNodeData, SourceNodeData, Widen, HandlerDirection, DepNodeRef, TransitionDef, NodeName } from './graph.js';
 import type { RunningMachinesOf } from './machine.js';
 
 // --- Edge + transition inference ---
@@ -120,11 +120,21 @@ export type TransitionInput<TNodes extends Record<string, NodeData>, TIncidenceM
 export type GetHandler<T, H extends string> = T extends { [K in H]: infer F } ? F : never
 
 /**
+ * The state of a machine at one node [{ node: v, data: dᵥ } for one
+ * v ∈ V]: the node's name and its data.
+ *
+ * @template TNodes - The node set [V = { vᵢ }].
+ * @template K - The node v.
+ */
+export type NodeState<TNodes extends Record<string, NodeData>, K extends NodeName<TNodes>> = { node: K; data: Widen<TNodes[K]> }
+
+/**
  * The union of all possible state values for a machine, one per node
- * [{ node: v, data: dᵥ } for each v ∈ V].
+ * [{ node: v, data: dᵥ } for each v ∈ V]. A node's name is a string, as
+ * everywhere in a graph, including while `TNodes` is still a type parameter.
  *
  * @template TNodes - The node set [V = { vᵢ }].
  */
 export type StateUnion<TNodes extends Record<string, NodeData>> = {
-  [K in keyof TNodes]: { node: K; data: Widen<TNodes[K]> }
-}[keyof TNodes]
+  [K in NodeName<TNodes>]: NodeState<TNodes, K>
+}[NodeName<TNodes>]
